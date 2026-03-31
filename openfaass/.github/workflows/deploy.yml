@@ -1,0 +1,43 @@
+name: OpenFaaS Deploy
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+    # 1. Checkout
+    - uses: actions/checkout@v3
+
+    # 2. Install faas-cli
+    - name: Install faas-cli
+      run: curl -sSL https://cli.openfaas.com | sudo sh
+
+    # 3. Login Docker
+    - name: Docker Login
+      run: |
+        echo "${{ secrets.DOCKER_PASSWORD }}" | docker login \
+        -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
+
+    # 4. Build & Push Image
+    - name: Build & Push
+      run: |
+        docker build -t ${{ secrets.DOCKER_USERNAME }}/hello-world:latest ./hello-world
+        docker push ${{ secrets.DOCKER_USERNAME }}/hello-world:latest
+
+    # 5. Login OpenFaaS
+    - name: Login OpenFaaS
+      run: |
+        echo "${{ secrets.OPENFAAS_PASS }}" | faas-cli login \
+          --username admin \
+          --password-stdin \
+          --gateway ${{ secrets.OPENFAAS_URL }}
+
+    # 6. Deploy Function
+    - name: Deploy Function
+      run: |
+        faas-cli deploy -f hello-world.yml \
+          --gateway ${{ secrets.OPENFAAS_URL }}

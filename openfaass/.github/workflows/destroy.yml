@@ -1,0 +1,26 @@
+name: Destroy Function
+
+on:
+  workflow_dispatch:
+
+jobs:
+  destroy:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v3
+
+    - name: Install faas-cli
+      run: curl -sSL https://cli.openfaas.com | sudo sh
+
+    - name: Login OpenFaaS
+      run: |
+        echo "${{ secrets.OPENFAAS_PASS }}" | faas-cli login \
+          --username admin \
+          --password-stdin \
+          --gateway ${{ secrets.OPENFAAS_URL }}
+
+    - name: Remove Function
+      run: |
+        faas-cli remove hello-world \
+          --gateway ${{ secrets.OPENFAAS_URL }}

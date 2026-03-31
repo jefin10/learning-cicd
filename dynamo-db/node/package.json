@@ -1,0 +1,14 @@
+{
+  "name": "dynamo-db-node",
+  "version": "1.0.0",
+  "description": "DynamoDB operations using Node.js SDK V3",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "dependencies": {
+    "@aws-sdk/client-dynamodb": "^3.0.0",
+    "@aws-sdk/lib-dynamodb": "^3.0.0"
+  }
+}

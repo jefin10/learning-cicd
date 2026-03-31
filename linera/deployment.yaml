@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lr-deployment
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: lr-app
+  template:
+    metadata:
+      labels:
+        app: lr-app
+    spec:
+      containers:
+        - name: lr-container
+          image: linear-regression-service
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 3000
