@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ml-service-deployment
+  labels:
+    app: ml-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ml-service
+  template:
+    metadata:
+      labels:
+        app: ml-service
+    spec:
+      containers:
+      - name: ml-container
+        # Use the image built directly in Minikube's Docker environment
+        image: ml-service:v1
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 8000
+
+---
+# Task 3: Exposing the ML Service using a LoadBalancer
+apiVersion: v1
+kind: Service
+metadata:
+  name: ml-service
+spec:
+  selector:
+    app: ml-service
+  ports:
+    - protocol: TCP
+      port: 80       # Port to access the service externally
+      targetPort: 8000 # Forward to the ML app container port
+  type: LoadBalancer # Exposes the service using Minikube's LoadBalancer

@@ -1,0 +1,38 @@
+# 1. apiVersion: Version of the K8s API to use for this object.
+apiVersion: apps/v1
+
+# 2. kind: The type of Kubernetes object we are creating (a Deployment).
+kind: Deployment
+
+# 3. metadata: Unique information like the name and labels for this Deployment.
+metadata:
+  name: my-app-deployment
+  labels:
+    app: my-app
+
+# 4. spec: The desired state for our Deployment.
+spec:
+  # 5. replicas: How many identical copies (Pods) of our app should be running.
+  replicas: 2
+  
+  # 6. selector: How the Deployment finds the Pods it manages (by matching labels).
+  selector:
+    matchLabels:
+      app: my-app
+  
+  # 7. template: The blueprint for the Pods that will be created.
+  template:
+    metadata:
+      # Labels that MUST match the selector.matchLabels above.
+      labels:
+        app: my-app
+    
+    # 8. template.spec: The description of the actual containers inside the Pod.
+    spec:
+      containers:
+      - name: my-app-container
+        # The image we built earlier using minikube image build.
+        image: my-k8s-app:v1
+        imagePullPolicy: Never
+        ports:
+        - containerPort: 3000
