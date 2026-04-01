@@ -1,301 +1,456 @@
-# OpenFaaS CI/CD End-to-End Setup
+# 🚀 OpenFaaS + Terraform + CI/CD (GitHub Actions) — Complete Guide
 
-This guide gives complete steps to run everything from zero (nothing running) and deploy your function using GitHub Actions + Terraform.
+## 📌 Overview
 
-## What this repository already has
+This project demonstrates:
 
-- Function code in [hello-world/index.js](hello-world/index.js)
-- Function Dockerfile in [hello-world/Dockerfile](hello-world/Dockerfile)
-- OpenFaaS function definition in [hello-world.yml](hello-world.yml)
-- Terraform deployment files in [terraform/provider.tf](terraform/provider.tf), [terraform/variables.tf](terraform/variables.tf), [terraform/main.tf](terraform/main.tf)
-- GitHub workflows in [.github/workflows/deploy.yml](.github/workflows/deploy.yml), [.github/workflows/destroy.yml](.github/workflows/destroy.yml)
+### ✅ Task 1
+
+* Install OpenFaaS on Minikube
+* Deploy serverless functions
+* Monitor using Prometheus
+
+### ✅ Task 2
+
+* Automate deployment using Terraform
+* CI/CD pipeline using GitHub Actions
+* Deploy and destroy functions automatically
 
 ---
 
-## 1) Prerequisites (Windows)
+# 🧱 Prerequisites
 
-Install and verify these tools:
+Install the following:
 
-- Docker Desktop
-- Minikube
-- kubectl
-- Helm
-- Terraform
-- Git
-- ngrok (recommended for GitHub Actions access to local OpenFaaS)
+* Docker Desktop (running)
+* kubectl
+* Minikube
+* Helm
+* Terraform
+* Node.js (optional for functions)
+* ngrok (for public access)
 
-Optional install via winget:
+---
 
-```powershell
-winget install Docker.DockerDesktop
-winget install Kubernetes.minikube
-winget install Kubernetes.kubectl
-winget install Helm.Helm
-winget install Hashicorp.Terraform
-winget install Git.Git
-winget install Ngrok.Ngrok
+# ⚙️ STEP 1: Setup Minikube
+
+```bash
+minikube start
 ```
 
-Verify:
+Enable required addons:
 
-```powershell
-docker --version
-minikube version
-kubectl version --client
-helm version
-terraform -version
-git --version
-ngrok version
+```bash
+minikube addons enable ingress
 ```
 
 ---
 
-## 2) Start local infrastructure from zero
+# 📦 STEP 2: Install OpenFaaS
 
-### 2.1 Start Docker Desktop
+## Add Helm repo
 
-- Open Docker Desktop and wait until it shows "Engine running".
-
-Quick check:
-
-```powershell
-docker info
-```
-
-### 2.2 Start Minikube
-
-```powershell
-minikube start --driver=docker
-```
-
-Check cluster:
-
-```powershell
-kubectl get nodes
-```
-
-### 2.3 Install OpenFaaS on Minikube
-
-Create namespaces:
-
-```powershell
-kubectl apply -f https://raw.githubusercontent.com/openfaas/faas-netes/master/namespaces.yml
-```
-
-Add Helm repo and update:
-
-```powershell
+```bash
 helm repo add openfaas https://openfaas.github.io/faas-netes/
 helm repo update
 ```
 
-Create admin credentials (save this password; you will need it for GitHub secret OPENFAAS_PASS):
+## Create namespaces
 
-```powershell
-$OPENFAAS_USER = "admin"
-$OPENFAAS_PASS = [System.Web.Security.Membership]::GeneratePassword(24,4)
-
-kubectl -n openfaas create secret generic basic-auth `
-  --from-literal=basic-auth-user=$OPENFAAS_USER `
-  --from-literal=basic-auth-password=$OPENFAAS_PASS
+```bash
+kubectl create namespace openfaas
+kubectl create namespace openfaas-fn
 ```
 
-Install OpenFaaS:
+## Install OpenFaaS
 
-```powershell
-helm upgrade openfaas --install openfaas/openfaas `
-  --namespace openfaas `
-  --set functionNamespace=openfaas-fn `
-  --set generateBasicAuth=false
-```
-
-Wait until ready:
-
-```powershell
-kubectl get pods -n openfaas
-kubectl get svc -n openfaas
+```bash
+helm upgrade openfaas openfaas/openfaas \
+  --install \
+  --namespace openfaas \
+  --set functionNamespace=openfaas-fn \
+  --set generateBasicAuth=true
 ```
 
 ---
 
-## 3) Expose OpenFaaS gateway (required for GitHub Actions)
+# 🔐 STEP 3: Get OpenFaaS Credentials
 
-GitHub Actions cannot reach localhost directly. Use one of these:
-
-### Option A (recommended): ngrok
-
-Start tunnel:
-
-```powershell
-ngrok http 8080
+```bash
+kubectl get secret -n openfaas basic-auth -o jsonpath="{.data.basic-auth-password}" | base64 --decode
 ```
 
-In another terminal, run port-forward:
+Username:
 
-```powershell
+```bash
+admin
+```
+
+---
+
+# 🌐 STEP 4: Access OpenFaaS UI
+
+```bash
 kubectl port-forward svc/gateway -n openfaas 8080:8080
 ```
 
-Use the ngrok HTTPS URL as OPENFAAS_URL, for example:
+Open:
 
-```text
-https://abcd-12-34-56-78.ngrok-free.app
 ```
-
-Keep both commands running while workflow executes.
-
-### Option B: Minikube service URL
-
-```powershell
-minikube service gateway -n openfaas --url
-```
-
-Use returned URL as OPENFAAS_URL if reachable from GitHub-hosted runners. In many home/local setups it is not publicly reachable, so ngrok is safer.
-
----
-
-## 4) Create required GitHub secrets
-
-Go to your GitHub repo:
-
-- Settings -> Secrets and variables -> Actions -> New repository secret
-
-Add these secrets:
-
-- DOCKER_USERNAME = your Docker Hub username
-- DOCKER_PASSWORD = your Docker Hub password or access token
-- OPENFAAS_URL = your public gateway URL (ngrok URL recommended)
-- OPENFAAS_USER = admin
-- OPENFAAS_PASS = value from section 2.3
-
----
-
-## 5) Deploy pipeline (automatic on push to main)
-
-The workflow in [.github/workflows/deploy.yml](.github/workflows/deploy.yml) does:
-
-1. Checkout code
-2. Login to Docker Hub
-3. Build image: DOCKER_USERNAME/hello-world:latest
-4. Push image to Docker Hub
-5. Terraform init
-6. Terraform apply to create/update OpenFaaS function
-
-Run it:
-
-```powershell
-git add .
-git commit -m "CI/CD setup and docs"
-git push origin main
-```
-
-Check progress:
-
-- GitHub -> Actions -> Deploy OpenFaaS Function
-
----
-
-## 6) Test deployed function
-
-After deploy succeeds:
-
-```powershell
-curl -u admin:<OPENFAAS_PASS> <OPENFAAS_URL>/function/hello-world
-```
-
-Expected response:
-
-```text
-Hello Jefin  OpenFaaS working properly!
+http://localhost:8080
 ```
 
 ---
 
-## 7) Destroy pipeline (manual)
+# 📊 STEP 5: Enable Prometheus Monitoring
 
-Workflow file: [.github/workflows/destroy.yml](.github/workflows/destroy.yml)
+Prometheus is installed by default with OpenFaaS.
 
-Run:
+Check:
 
-- GitHub -> Actions -> Destroy OpenFaaS Function -> Run workflow
-
-This executes Terraform destroy and removes the function from OpenFaaS.
-
----
-
-## 8) Local Terraform commands (optional manual run)
-
-If you want to run Terraform manually from your machine:
-
-```powershell
-cd terraform
-terraform init
-terraform apply -auto-approve `
-  -var "gateway_url=<OPENFAAS_URL>" `
-  -var "username=admin" `
-  -var "password=<OPENFAAS_PASS>" `
-  -var "docker_username=<DOCKER_USERNAME>"
+```bash
+kubectl get pods -n openfaas
 ```
 
-Destroy manually:
+Access Prometheus:
 
-```powershell
-terraform destroy -auto-approve `
-  -var "gateway_url=<OPENFAAS_URL>" `
-  -var "username=admin" `
-  -var "password=<OPENFAAS_PASS>" `
-  -var "docker_username=<DOCKER_USERNAME>"
+```bash
+kubectl port-forward svc/prometheus -n openfaas 9090:9090
+```
+
+Open:
+
+```
+http://localhost:9090
 ```
 
 ---
 
-## 9) Common issues and fixes
+# ⚡ STEP 6: Create and Deploy Function
 
-### Docker daemon not running
+## Install faas-cli
 
-Symptom: minikube start fails with docker daemon errors.
+```bash
+curl -sL https://cli.openfaas.com | sh
+```
 
-Fix:
+## Login
 
-- Start Docker Desktop
-- Wait until engine is running
-- Retry minikube start
+```bash
+faas-cli login --username admin --password <PASSWORD>
+```
 
-### GitHub Actions cannot reach OpenFaaS URL
+## Create function
 
-Symptom: Terraform provider connection timeout.
+```bash
+faas-cli new hello-world --lang node
+```
 
-Fix:
+## Build & push
 
-- Use ngrok URL (public)
-- Ensure ngrok and kubectl port-forward are both still running
+```bash
+faas-cli build -f hello-world.yml
+faas-cli push -f hello-world.yml
+```
 
-### 401 Unauthorized from OpenFaaS
+## Deploy
 
-Symptom: Terraform or curl auth errors.
-
-Fix:
-
-- Verify OPENFAAS_USER and OPENFAAS_PASS secrets
-- Confirm basic-auth secret in openfaas namespace matches those values
-
-### Image push fails
-
-Symptom: Docker push denied.
-
-Fix:
-
-- Verify DOCKER_USERNAME
-- Use Docker Hub access token in DOCKER_PASSWORD
+```bash
+faas-cli deploy -f hello-world.yml
+```
 
 ---
 
-## 10) Full flow summary
+# 🧪 Test Function
 
-1. Push to GitHub
-2. GitHub Actions builds Docker image
-3. Image pushed to Docker Hub
-4. Terraform deploys hello-world function to OpenFaaS
-5. Optional destroy workflow removes function
+```bash
+curl http://localhost:8080/function/hello-world
+```
 
-You now have complete CI/CD + infra-as-code flow for your OpenFaaS function.
+---
+
+# 🌍 STEP 7: Expose OpenFaaS using ngrok
+
+## Start port-forward
+
+```bash
+kubectl port-forward svc/gateway -n openfaas 8080:8080
+```
+
+## Start ngrok
+
+```bash
+ngrok http 8080
+```
+
+Copy:
+
+```
+https://xxxxx.ngrok-free.app
+```
+
+---
+
+# 🏗️ STEP 8: Terraform Setup
+
+## provider.tf
+
+```hcl
+provider "openfaas" {
+  uri      = var.openfaas_url
+  username = var.openfaas_user
+  password = var.openfaas_pass
+}
+```
+
+## main.tf
+
+```hcl
+resource "openfaas_function" "hello" {
+  name  = "hello-world"
+  image = "${var.docker_username}/hello-world:latest"
+}
+```
+
+## variables.tf
+
+```hcl
+variable "openfaas_url" {}
+variable "openfaas_user" {}
+variable "openfaas_pass" {}
+variable "docker_username" {}
+```
+
+---
+
+# 🔄 STEP 9: GitHub Actions CI/CD
+
+## 🔐 Add Repository Secrets
+
+Go to:
+
+```
+Repo → Settings → Secrets → Actions
+```
+
+Add:
+
+```
+DOCKER_USERNAME
+DOCKER_PASSWORD
+OPENFAAS_URL
+OPENFAAS_USER
+OPENFAAS_PASS
+```
+
+---
+
+## 🚀 Deploy Workflow (.github/workflows/deploy.yml)
+
+```yaml
+name: Deploy Function
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Docker Login
+        run: echo $DOCKER_PASSWORD | docker login -u $DOCKER_USERNAME --password-stdin
+
+      - name: Build & Push Image
+        run: |
+          docker build -t $DOCKER_USERNAME/hello-world:latest .
+          docker push $DOCKER_USERNAME/hello-world:latest
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v2
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve \
+          -var="openfaas_url=${{ secrets.OPENFAAS_URL }}" \
+          -var="openfaas_user=${{ secrets.OPENFAAS_USER }}" \
+          -var="openfaas_pass=${{ secrets.OPENFAAS_PASS }}" \
+          -var="docker_username=${{ secrets.DOCKER_USERNAME }}"
+```
+
+---
+
+## 💣 Destroy Workflow (.github/workflows/destroy.yml)
+
+```yaml
+name: Destroy Function
+
+on:
+  workflow_dispatch:
+
+jobs:
+  destroy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v3
+
+      - uses: hashicorp/setup-terraform@v2
+
+      - run: terraform init
+
+      - run: terraform destroy -auto-approve \
+          -var="openfaas_url=${{ secrets.OPENFAAS_URL }}" \
+          -var="openfaas_user=${{ secrets.OPENFAAS_USER }}" \
+          -var="openfaas_pass=${{ secrets.OPENFAAS_PASS }}" \
+          -var="docker_username=${{ secrets.DOCKER_USERNAME }}"
+```
+
+---
+
+# 🐛 Issues Faced & Solutions
+
+---
+
+## ❌ Issue 1: "OPENFAAS_URL not reachable"
+
+### Cause:
+
+Using localhost
+
+### Fix:
+
+Use ngrok public URL
+
+---
+
+## ❌ Issue 2: Docker image not found
+
+### Cause:
+
+Mismatch in image name
+
+### Fix:
+
+Ensure:
+
+```
+docker_username/hello-world:latest
+```
+
+---
+
+## ❌ Issue 3: Terraform authentication failed
+
+### Cause:
+
+Wrong credentials
+
+### Fix:
+
+Re-fetch password from Kubernetes secret
+
+---
+
+## ❌ Issue 4: GitHub Actions cannot connect
+
+### Cause:
+
+ngrok not running
+
+### Fix:
+
+Keep both running:
+
+```
+kubectl port-forward
+ngrok http 8080
+```
+
+---
+
+## ❌ Issue 5: Not a git repository
+
+### Fix:
+
+```bash
+git init
+git remote add origin <repo-url>
+git push -u origin main
+```
+
+---
+
+# 🧠 Architecture
+
+```
+GitHub Push
+   ↓
+GitHub Actions
+   ↓
+Docker Build & Push
+   ↓
+Terraform Apply
+   ↓
+OpenFaaS Gateway
+   ↓
+Function Deployed 🚀
+```
+
+---
+
+# 📊 Monitoring (Prometheus)
+
+* Tracks function invocations
+* CPU & memory usage
+* Request latency
+
+Access via:
+
+```
+http://localhost:9090
+```
+
+---
+
+# 🏁 Final Outcome
+
+✔ OpenFaaS running on Minikube
+✔ Function deployed manually
+✔ Prometheus monitoring enabled
+✔ CI/CD pipeline automated
+✔ Terraform-managed deployment
+✔ One-click destroy workflow
+
+---
+
+# 🔥 Bonus (For Viva)
+
+**Why Terraform?**
+
+Terraform allows infrastructure-as-code, enabling automated, consistent, and repeatable deployments instead of manual commands.
+
+---
+
+# 🚀 Future Improvements
+
+* Deploy on AWS EC2 instead of Minikube
+* Use LoadBalancer instead of ngrok
+* Add multiple functions
+* Add auto-scaling
+
+---
+
+# 👨‍💻 Author
+
+Jefin Francis
+BTech CSE | IIIT Kottayam
+
+---
